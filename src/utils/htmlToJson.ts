@@ -77,18 +77,38 @@ export function parseHtmlTableToJson(htmlContent: string): SubjectData {
   rows.forEach((row, rowIndex) => {
     const cells = Array.from(row.querySelectorAll('td'));
     
-    if (cells.length >= 6) {
+    if (cells.length >= 5) {
       // 과목명은 첫 번째 행에서만 추출
       if (rowIndex === 0) {
         subject = cells[0]?.textContent?.trim() || '';
       }
       
-      // 각 컬럼에서 데이터 추출 (줄바꿈 유지)
-      const indexText = cells[1]?.textContent?.trim() || '';
-      const topic = cells[2]?.textContent?.trim() || '';
-      const define = extractTextWithLineBreaks(cells[3] as HTMLElement);
-      const head = extractTextWithLineBreaks(cells[4] as HTMLElement);
-      const remarkText = extractTextWithLineBreaks(cells[5] as HTMLElement);
+      // cells[1]이 숫자인지 확인하여 형식 구분
+      const cell1Text = cells[1]?.textContent?.trim() || '';
+      const cell1IsNumber = !isNaN(parseInt(cell1Text)) && cell1Text !== '';
+      
+      let index: number;
+      let topic: string;
+      let define: string;
+      let head: string;
+      let remarkText: string;
+      
+      if (cell1IsNumber) {
+        // 형식 1: [과목, index, 토픽, 정의, 두음, 상세]
+        index = parseInt(cell1Text);
+        topic = cells[2]?.textContent?.trim() || '';
+        define = extractTextWithLineBreaks(cells[3] as HTMLElement);
+        head = extractTextWithLineBreaks(cells[4] as HTMLElement);
+        remarkText = cells.length >= 6 ? extractTextWithLineBreaks(cells[5] as HTMLElement) : '';
+      } else {
+        // 형식 2: [과목, 토픽, 정의, 두음, 상세] - index 자동 생성
+        index = topics.length + 1;
+        topic = cell1Text;
+        define = extractTextWithLineBreaks(cells[2] as HTMLElement);
+        head = extractTextWithLineBreaks(cells[3] as HTMLElement);
+        remarkText = cells.length >= 5 ? extractTextWithLineBreaks(cells[4] as HTMLElement) : '';
+      }
+      
       const remark = remarkText || null;
       
       // 이미지 추출 (전체 행에서 img 태그 찾기)
@@ -101,9 +121,8 @@ export function parseHtmlTableToJson(htmlContent: string): SubjectData {
         }
       });
       
-      // index가 숫자인 경우만 추가
-      const index = parseInt(indexText);
-      if (!isNaN(index) && topic) {
+      // 토픽이 있는 경우만 추가
+      if (topic) {
         topics.push({
           index,
           topic,

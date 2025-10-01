@@ -1,16 +1,26 @@
 <template>
-  <div class="study-console">
+  <div class="study-console" :class="{ dark: isDarkMode }">
     <!-- 상단 네비게이션 -->
     <header class="top-nav">
       <h1 class="app-title">콘솔 앱</h1>
       <div class="nav-buttons">
+        <div class="theme-toggle">
+          <span class="theme-label">라이트</span>
+          <label class="toggle-switch">
+            <input type="checkbox" v-model="isDarkMode" @change="toggleTheme">
+            <span class="slider"></span>
+          </label>
+          <span class="theme-label">다크</span>
+        </div>
+        <button @click="showConverter = !showConverter" class="nav-btn">
+          {{ showConverter ? '콘솔로 돌아가기' : 'HTML 변환기' }}
+        </button>
       </div>
     </header>
 
     <div class="main-content">
       <!-- 왼쪽 콘솔 영역 -->
       <div class="console-panel">
-        <h2 class="panel-title">콘솔</h2>
         
         <div v-if="!selectedFile && !showConverter" class="subject-selection">
           <h3>— 과목 선택 —</h3>
@@ -188,6 +198,7 @@
     <div class="input-section">
       <div class="input-container">
         <input 
+          ref="commandInput"
           v-model="inputValue"
           @keydown.enter="handleKeyDown"
           @compositionstart="isComposing = true"
@@ -198,7 +209,7 @@
         <button @click="handleInput" class="execute-btn">실행</button>
       </div>
       <div class="tip">
-        TIP: Enter는 순서대로 주제→답. !검색, 숫자 선택, q 과목 메뉴.
+        TIP: Enter = 다음 / Shift+Enter = 이전 / !검색어 / 숫자 선택 / :q = 과목 메뉴
       </div>
     </div>
 
@@ -213,7 +224,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import HtmlToJsonConverter from '@/components/HtmlToJsonConverter.vue'
 
 interface Topic {
@@ -254,6 +265,8 @@ const isLoadingFile = ref(false)
 const searchResults = ref<Array<{ index: number; topic: Topic }>>([])
 const lastSearchKeyword = ref('')
 const isComposing = ref(false)
+const commandInput = ref<HTMLInputElement | null>(null)
+const isDarkMode = ref(false)
 
 const currentTopic = computed(() => {
   if (!selectedFile.value) return null
@@ -338,6 +351,23 @@ const selectSearchResult = (index: number) => {
   displayMode.value = 'topic'
 }
 
+const handlePreviousTopic = () => {
+  if (!selectedFile.value) return
+  
+  // 토픽 또는 상세보기 모드일 때만 작동
+  if (displayMode.value === 'topic' || displayMode.value === 'detail') {
+    // 이전 토픽으로 이동 (순환)
+    if (currentTopicIndex.value > 0) {
+      currentTopicIndex.value--
+    } else {
+      // 첫 번째 토픽에서 Shift+Enter 누르면 마지막 토픽으로
+      currentTopicIndex.value = selectedFile.value.topics.length - 1
+    }
+    // 토픽 모드로 돌아가기
+    displayMode.value = 'topic'
+  }
+}
+
 const searchInCurrentFile = (keyword: string) => {
   if (!selectedFile.value || !keyword) {
     searchResults.value = []
@@ -373,6 +403,13 @@ const handleKeyDown = (event: KeyboardEvent) => {
     return
   }
   
+  // Shift+Enter: 이전 토픽으로 이동
+  if (event.shiftKey && event.key === 'Enter') {
+    event.preventDefault()
+    handlePreviousTopic()
+    return
+  }
+  
   // 엔터키 처리
   event.preventDefault()
   handleInput()
@@ -381,7 +418,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
 const handleInput = () => {
   const input = inputValue.value.trim()
   
-  if (input === 'q' || input === ':q') {
+  if (input === 'q' || input === ':q'|| input === ':ㅂ') {
     // 과목 메뉴로 돌아가기
     selectedFile.value = null
     displayMode.value = 'topicList'
@@ -455,12 +492,25 @@ const handleInput = () => {
   }
   
   // 토픽 네비게이션
-  if (displayMode.value === 'topic') {
-    displayMode.value = 'detail'
+  if (input === '') {
+    // 엔터만 치면 다음으로 이동
+    if (displayMode.value === 'topic') {
+      displayMode.value = 'detail'
+    } else {
+      // 다음 토픽으로 이동
+      currentTopicIndex.value = (currentTopicIndex.value + 1) % selectedFile.value.topics.length
+      displayMode.value = 'topic'
+    }
   } else {
-    // 다음 토픽으로 이동
-    currentTopicIndex.value = (currentTopicIndex.value + 1) % selectedFile.value.topics.length
-    displayMode.value = 'topic'
+    // 숫자 입력 시 해당 인덱스로 이동
+    const topicNumber = parseInt(input)
+    if (!isNaN(topicNumber) && selectedFile.value) {
+      const topicIndex = topicNumber - 1
+      if (topicIndex >= 0 && topicIndex < selectedFile.value.topics.length) {
+        currentTopicIndex.value = topicIndex
+        displayMode.value = 'topic'
+      }
+    }
   }
   
   inputValue.value = ''
@@ -477,9 +527,9 @@ const getPlaceholder = () => {
     return '토픽 번호 입력 (엔터 = 1번부터) / !검색어 / :q = 과목 메뉴'
   }
   if (displayMode.value === 'topic') {
-    return '엔터 = 상세보기 / !검색어'
+    return '엔터 = 상세보기 / 숫자 = 해당 토픽으로 이동 / Shift+엔터 = 이전 / !검색어'
   }
-  return '엔터 = 다음 토픽 / !검색어'
+  return '엔터 = 다음 / 숫자 = 해당 토픽으로 이동 / Shift+엔터 = 이전 / !검색어'
 }
 
 const resetProgress = () => {
@@ -522,8 +572,51 @@ const formatText = (text: string): string => {
   return formatted
 }
 
+// 전역 키보드 이벤트 핸들러
+const handleGlobalKeyDown = (event: KeyboardEvent) => {
+  // 이미 입력창에 포커스가 있으면 무시
+  if (document.activeElement === commandInput.value) {
+    return
+  }
+  
+  // 특수 키는 무시 (Ctrl, Alt, Shift, Meta 등)
+  if (event.ctrlKey || event.altKey || event.metaKey) {
+    return
+  }
+  
+  // 숫자, 문자, 특수문자 입력 시 입력창으로 포커스
+  if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Enter') {
+    commandInput.value?.focus()
+  }
+}
+
+const toggleTheme = () => {
+  localStorage.setItem('theme', isDarkMode.value ? 'dark' : 'light')
+}
+
+const loadTheme = () => {
+  const savedTheme = localStorage.getItem('theme')
+  if (savedTheme === 'dark') {
+    isDarkMode.value = true
+  } else {
+    isDarkMode.value = false
+  }
+}
+
 onMounted(() => {
   loadJsonFiles()
+  loadTheme()
+  
+  // 전역 키보드 이벤트 리스너 등록
+  window.addEventListener('keydown', handleGlobalKeyDown)
+  
+  // 페이지 로드 시 입력창에 자동 포커스
+  commandInput.value?.focus()
+})
+
+onUnmounted(() => {
+  // 이벤트 리스너 제거
+  window.removeEventListener('keydown', handleGlobalKeyDown)
 })
 </script>
 
@@ -532,8 +625,8 @@ onMounted(() => {
   width: 100%;
   max-width: 1400px;
   min-height: 100vh;
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-  color: #e8f4f8;
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 50%, #cbd5e1 100%);
+  color: #1e293b;
   font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
   display: flex;
   flex-direction: column;
@@ -544,12 +637,12 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem 3rem;
-  background: rgba(0, 0, 0, 0.3);
-  border-bottom: 1px solid #4a90e2;
+  background: rgba(255, 255, 255, 0.8);
+  border-bottom: 1px solid #cbd5e1;
 }
 
 .app-title {
-  color: #4a90e2;
+  color: #475569;
   font-size: 1.5rem;
   margin: 0;
   font-weight: 600;
@@ -557,13 +650,72 @@ onMounted(() => {
 
 .nav-buttons {
   display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.theme-toggle {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 
+.theme-label {
+  font-size: 0.9rem;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 24px;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #cbd5e1;
+  transition: 0.3s;
+  border-radius: 24px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.3s;
+  border-radius: 50%;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+input:checked + .slider {
+  background-color: #1e40af;
+}
+
+input:checked + .slider:before {
+  transform: translateX(26px);
+}
+
 .nav-btn {
-  background: #4a90e2;
-  color: white;
-  border: none;
+  background: #e2e8f0;
+  color: #475569;
+  border: 1px solid #cbd5e1;
   padding: 0.5rem 1rem;
   border-radius: 4px;
   cursor: pointer;
@@ -572,7 +724,7 @@ onMounted(() => {
 }
 
 .nav-btn:hover {
-  background: #357abd;
+  background: #cbd5e1;
   transform: translateY(-1px);
 }
 
@@ -587,32 +739,32 @@ onMounted(() => {
 
 .console-panel {
   flex: 3;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(255, 255, 255, 0.7);
   border-radius: 8px;
   padding: 2rem;
-  border: 1px solid #4a90e2;
+  border: 1px solid #cbd5e1;
   min-width: 0;
 }
 
 .deck-info-panel {
   flex: 1;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(255, 255, 255, 0.7);
   border-radius: 8px;
   padding: 2rem;
-  border: 1px solid #4a90e2;
+  border: 1px solid #cbd5e1;
   min-width: 300px;
 }
 
 .panel-title {
-  color: #4a90e2;
+  color: #475569;
   font-size: 1.2rem;
   margin: 0 0 1rem 0;
-  border-bottom: 1px solid #4a90e2;
+  border-bottom: 1px solid #cbd5e1;
   padding-bottom: 0.5rem;
 }
 
 .subject-selection h3 {
-  color: #7dd3fc;
+  color: #a5b4fc;
   margin-bottom: 1rem;
 }
 
@@ -623,39 +775,39 @@ onMounted(() => {
 .file-item {
   padding: 0.5rem;
   margin: 0.25rem 0;
-  background: rgba(74, 144, 226, 0.1);
+  background: rgba(226, 232, 240, 0.5);
   border-radius: 4px;
   cursor: pointer;
   transition: all 0.3s ease;
-  border-left: 3px solid #4a90e2;
+  border-left: 3px solid #64748b;
 }
 
 .file-item:hover {
-  background: rgba(74, 144, 226, 0.2);
+  background: rgba(226, 232, 240, 0.8);
   transform: translateX(5px);
 }
 
 .welcome-message {
   margin: 1rem 0;
-  color: #a0aec0;
+  color: #64748b;
   line-height: 1.6;
 }
 
 .instructions {
   margin-top: 1rem;
-  color: #7dd3fc;
+  color: #1e40af;
   font-size: 0.9rem;
 }
 
 .converter-button-container {
   margin-top: 2rem;
   padding-top: 2rem;
-  border-top: 1px solid rgba(74, 144, 226, 0.3);
+  border-top: 1px solid rgba(203, 213, 225, 0.5);
   text-align: center;
 }
 
 .converter-btn {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
   color: white;
   border: none;
   padding: 1rem 2rem;
@@ -664,13 +816,13 @@ onMounted(() => {
   font-size: 1.1rem;
   font-weight: bold;
   transition: all 0.3s ease;
-  box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 4px 6px rgba(96, 165, 250, 0.3);
 }
 
 .converter-btn:hover {
-  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
   transform: translateY(-2px);
-  box-shadow: 0 6px 8px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 6px 8px rgba(96, 165, 250, 0.4);
 }
 
 .converter-btn:active {
@@ -707,13 +859,13 @@ onMounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(255, 255, 255, 0.9);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  color: #e8f4f8;
+  color: #1e293b;
 }
 
 .loading-spinner {
@@ -734,7 +886,7 @@ onMounted(() => {
 
 .loading-overlay p {
   font-size: 1.2rem;
-  color: #7dd3fc;
+  color: #64748b;
 }
 
 .topic-list-view,
@@ -745,7 +897,7 @@ onMounted(() => {
 .no-results {
   text-align: center;
   padding: 3rem;
-  color: #a0aec0;
+  color: #64748b;
   font-size: 1.1rem;
 }
 
@@ -758,29 +910,29 @@ onMounted(() => {
 .topic-list-item {
   padding: 0.75rem;
   margin: 0.5rem 0;
-  background: rgba(74, 144, 226, 0.1);
+  background: rgba(226, 232, 240, 0.5);
   border-radius: 4px;
   cursor: pointer;
   transition: all 0.3s ease;
-  border-left: 3px solid #4a90e2;
+  border-left: 3px solid #64748b;
   display: flex;
   align-items: center;
   gap: 1rem;
 }
 
 .topic-list-item:hover {
-  background: rgba(74, 144, 226, 0.2);
+  background: rgba(226, 232, 240, 0.8);
   transform: translateX(5px);
 }
 
 .topic-number {
-  color: #fbbf24;
+  color: #d97706;
   font-weight: bold;
   min-width: 50px;
 }
 
 .topic-name {
-  color: #e8f4f8;
+  color: #1e293b;
   flex: 1;
 }
 
@@ -794,7 +946,7 @@ onMounted(() => {
 }
 
 .topic-header h3 {
-  color: #7dd3fc;
+  color: #1e40af;
   margin: 0;
 }
 
@@ -808,13 +960,13 @@ onMounted(() => {
 }
 
 .topic-title {
-  color: #fbbf24;
+  color: #d97706;
   font-size: 1.3rem;
   margin-bottom: 1rem;
   padding: 1rem;
-  background: rgba(251, 191, 36, 0.1);
+  background: rgba(217, 119, 6, 0.1);
   border-radius: 6px;
-  border-left: 4px solid #fbbf24;
+  border-left: 4px solid #d97706;
 }
 
 .detail-content {
@@ -824,13 +976,13 @@ onMounted(() => {
 .detail-section {
   margin-bottom: 1rem;
   padding: 0.75rem;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(248, 250, 252, 0.8);
   border-radius: 6px;
-  border-left: 3px solid #10b981;
+  border-left: 3px solid #93c5fd;
 }
 
 .detail-section h5 {
-  color: #10b981;
+  color: #1e40af;
   margin: 0 0 0.5rem 0;
   font-size: 0.9rem;
 }
@@ -838,7 +990,7 @@ onMounted(() => {
 .detail-section p {
   margin: 0;
   line-height: 1.8;
-  color: #e8f4f8;
+  color: #1e293b;
   white-space: pre-wrap; /* 공백과 줄바꿈 유지 */
   word-wrap: break-word; /* 긴 단어 줄바꿈 */
 }
@@ -876,19 +1028,19 @@ onMounted(() => {
 }
 
 .info-label {
-  color: #a0aec0;
+  color: #64748b;
   font-size: 0.9rem;
 }
 
 .info-value {
-  color: #4a90e2;
+  color: #1e40af;
   font-weight: bold;
 }
 
 .input-section {
   padding: 1rem 3rem;
-  background: rgba(0, 0, 0, 0.3);
-  border-top: 1px solid #4a90e2;
+  background: rgba(255, 255, 255, 0.8);
+  border-top: 1px solid #cbd5e1;
 }
 
 .input-container {
@@ -899,9 +1051,9 @@ onMounted(() => {
 
 .command-input {
   flex: 1;
-  background: rgba(0, 0, 0, 0.5);
-  border: 1px solid #4a90e2;
-  color: #e8f4f8;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
   padding: 0.75rem;
   border-radius: 4px;
   font-family: inherit;
@@ -910,13 +1062,13 @@ onMounted(() => {
 
 .command-input:focus {
   outline: none;
-  border-color: #7dd3fc;
-  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.2);
+  border-color: #64748b;
+  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.2);
 }
 
 .execute-btn {
-  background: #10b981;
-  color: white;
+  background: #93c5fd;
+  color: #1e293b;
   border: none;
   padding: 0.75rem 1.5rem;
   border-radius: 4px;
@@ -926,12 +1078,12 @@ onMounted(() => {
 }
 
 .execute-btn:hover {
-  background: #059669;
+  background: #7dd3fc;
   transform: translateY(-1px);
 }
 
 .tip {
-  color: #a0aec0;
+  color: #64748b;
   font-size: 0.85rem;
   text-align: center;
 }
@@ -947,17 +1099,25 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   z-index: 1000;
+  overflow: auto;
 }
 
 .modal-content {
   position: relative;
   max-width: 90vw;
   max-height: 90vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: auto;
 }
 
 .modal-image {
-  max-width: 100%;
-  max-height: 100%;
+  max-width: 90vw;
+  max-height: 90vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
   border-radius: 8px;
 }
 
@@ -1196,5 +1356,148 @@ onMounted(() => {
     flex: 1;
     min-width: 200px;
   }
+}
+
+/* 다크 테마 스타일 */
+.study-console.dark {
+  background: linear-gradient(135deg, #2d3436 0%, #353b48 50%, #2c3e50 100%);
+  color: #d4d4d8;
+}
+
+.study-console.dark .top-nav {
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 1px solid #4a90e2;
+}
+
+.study-console.dark .app-title {
+  color: #94a3b8;
+}
+
+.study-console.dark .theme-label {
+  color: #94a3b8;
+}
+
+.study-console.dark .nav-btn {
+  background: #64748b;
+  color: #f1f5f9;
+  border: 1px solid #475569;
+}
+
+.study-console.dark .nav-btn:hover {
+  background: #475569;
+}
+
+.study-console.dark .console-panel,
+.study-console.dark .deck-info-panel {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid #475569;
+}
+
+.study-console.dark .panel-title {
+  color: #94a3b8;
+  border-bottom: 1px solid #475569;
+}
+
+.study-console.dark .subject-selection h3,
+.study-console.dark .instructions {
+  color: #a5b4fc;
+}
+
+.study-console.dark .file-item {
+  background: rgba(71, 85, 105, 0.2);
+  border-left: 3px solid #64748b;
+}
+
+.study-console.dark .file-item:hover {
+  background: rgba(71, 85, 105, 0.35);
+}
+
+.study-console.dark .welcome-message {
+  color: #a0aec0;
+}
+
+.study-console.dark .converter-button-container {
+  border-top: 1px solid rgba(74, 144, 226, 0.3);
+}
+
+.study-console.dark .topic-title {
+  color: #fcd34d;
+  background: rgba(252, 211, 77, 0.1);
+  border-left: 4px solid #fcd34d;
+}
+
+.study-console.dark .detail-section {
+  background: rgba(0, 0, 0, 0.25);
+  border-left: 3px solid #93c5fd;
+}
+
+.study-console.dark .detail-section h5 {
+  color: #93c5fd;
+}
+
+.study-console.dark .detail-section p {
+  color: #d4d4d8;
+}
+
+.study-console.dark .info-label {
+  color: #94a3b8;
+}
+
+.study-console.dark .info-value {
+  color: #a5b4fc;
+}
+
+.study-console.dark .input-section {
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid #4a90e2;
+}
+
+.study-console.dark .command-input {
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid #64748b;
+  color: #d4d4d8;
+}
+
+.study-console.dark .command-input:focus {
+  border-color: #94a3b8;
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.2);
+}
+
+.study-console.dark .tip {
+  color: #a0aec0;
+}
+
+.study-console.dark .topic-list-item {
+  background: rgba(71, 85, 105, 0.2);
+  border-left: 3px solid #64748b;
+}
+
+.study-console.dark .topic-list-item:hover {
+  background: rgba(71, 85, 105, 0.35);
+}
+
+.study-console.dark .topic-number {
+  color: #fcd34d;
+}
+
+.study-console.dark .topic-name {
+  color: #d4d4d8;
+}
+
+.study-console.dark .no-results {
+  color: #a0aec0;
+}
+
+.study-console.dark .loading-overlay {
+  background: rgba(0, 0, 0, 0.8);
+  color: #e8f4f8;
+}
+
+.study-console.dark .loading-overlay p {
+  color: #7dd3fc;
+}
+
+.study-console.dark .topic-header h3 {
+  color: #7dd3fc;
 }
 </style>
